@@ -1,2 +1,9 @@
-# novel-reader-releases
-소설 리더 설치 파일 (새 버전 확인용)
+# 소설 리더 다운로드
+
+[최신 버전 받기](https://github.com/ladelade0728/novel-reader-releases/releases/latest)
+
+- Windows: `NovelReader-Setup-*.exe` 를 받아 실행하세요. (설치 없이 쓰려면 Portable zip)
+- Android: `NovelReader-*.apk` 를 휴대폰에서 받아 설치하세요.
+
+앱은 이 페이지의 최신 버전을 확인해 새 버전을 알려 줍니다.
+이 저장소에는 설치 파일만 있습니다.

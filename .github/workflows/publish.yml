@@ -1,0 +1,25 @@
+name: Publish
+
+# upload/v1.2.3 브랜치에 설치 파일을 올리면 v1.2.3 릴리스를 만들고 브랜치를 지운다.
+on:
+  push:
+    branches: ['upload/v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 릴리스 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME#upload/}"
+          VERSION="${TAG#v}"
+          NOTES="$(cat NOTES.md 2>/dev/null || true)"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" --target main --title "소설 리더 $VERSION" --notes "$NOTES" NovelReader-*
+          git push origin --delete "$GITHUB_REF_NAME"
