@@ -1,4 +1,4 @@
-# 소설 리더 다운로드
+# Lire (소설 리더) 다운로드
 
 [최신 버전 받기](https://github.com/ladelade0728/novel-reader-releases/releases/latest)
 
