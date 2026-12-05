@@ -1,0 +1,252 @@
+name: Build
+
+# 비공개 저장소(ladelade0728/novel-reader)의 코드를 읽어 와서 여기(공개 저장소)에서 빌드한다.
+# 공개 저장소는 GitHub Actions 사용량이 무료·무제한이라 비공개 저장소 한도와 상관없이 빌드할 수 있다.
+# - 코드는 이 저장소에 남지 않는다 (작업 중에만 내려받음).
+# - 오류 추적용 심볼 파일은 공개하지 않고 비공개 저장소의 debug-symbols 브랜치에 보관한다.
+# - 필요한 설정: 이 저장소 Settings → Secrets and variables → Actions 에
+#   SOURCE_TOKEN (비공개 저장소 Contents 읽기·쓰기 권한이 있는 토큰).
+#
+# Actions 탭 → Build → Run workflow:
+#   ref     빌드할 비공개 저장소 브랜치/태그 (기본 main)
+#   release 체크하면 빌드 후 vX.Y.Z 릴리스를 만든다 (끄면 시험 빌드만)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '비공개 저장소에서 빌드할 브랜치 또는 태그'
+        default: main
+        required: true
+      release:
+        description: '빌드 후 릴리스 만들기'
+        type: boolean
+        default: true
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  SOURCE_REPO: ladelade0728/novel-reader
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  # 윈도우 방식(ClearType) 글자 그리기를 실제 Windows에서 확인한다.
+  windows-text:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/windows
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: 저장소에 있는 고정 서명 키 사용
+        run: cp android/signing/signing.properties android/key.properties
+      - run: flutter pub get
+      # 코드 보호: 이름 난독화 + 디버그 정보를 앱 밖(build/symbols)으로 분리. arm64만 넣는다.
+      - run: flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/symbols
+      - name: 코드 보호가 적용됐는지 확인
+        run: |
+          ls build/symbols/*.symbols > /dev/null
+          test -s build/app/outputs/mapping/release/mapping.txt
+          if unzip -l build/app/outputs/flutter-apk/app-release.apk | grep -Ei '\.(symbols|map|map\.json|dart)$|mapping\.txt'; then
+            echo "APK 안에 디버그용 파일이 들어 있습니다"; exit 1
+          fi
+          if unzip -l build/app/outputs/flutter-apk/app-release.apk | grep -E ' lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "다른 종류 휴대폰용 부품이 들어 있습니다"; exit 1
+          fi
+      - name: 파일 정리
+        run: |
+          mkdir -p dist sym
+          # 늘 같은 이름: PC 화면의 "휴대폰 앱 받기" QR(…/releases/latest/download/NovelReader-Android.apk)이 최신을 가리킨다.
+          cp build/app/outputs/flutter-apk/app-release.apk dist/NovelReader-Android.apk
+          tar czf sym/android-symbols.tgz build/symbols build/app/outputs/mapping/release/mapping.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*
+          retention-days: 3
+      # 심볼은 공개 다운로드로 두지 않도록 암호화해서 넘긴다 (release 작업이 풀어서 비공개 저장소에 보관).
+      - name: 심볼 암호화
+        env:
+          KEY: ${{ secrets.SOURCE_TOKEN }}
+        run: openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KEY -in sym/android-symbols.tgz -out sym/android-symbols.enc && rm sym/android-symbols.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-symbols
+          path: sym/*
+          retention-days: 1
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release --obfuscate --split-debug-info=build/symbols
+      - name: 코드 보호가 적용됐는지 확인
+        shell: pwsh
+        run: |
+          if (-not (Get-ChildItem build\symbols\*.symbols)) { Write-Error "심볼 파일이 없습니다"; exit 1 }
+          $leak = Get-ChildItem -Recurse build\windows\x64\runner\Release -Include *.pdb,*.symbols,*.map,*.map.json,*.dart,*.ilk,*.lib,*.exp
+          if ($leak) { $leak | ForEach-Object { $_.Name }; Write-Error "배포 폴더에 디버그용 파일이 들어 있습니다"; exit 1 }
+      - name: Inno Setup 준비
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          $lang = "${env:ProgramFiles(x86)}\Inno Setup 6\Languages\Korean.isl"
+          if (-not (Test-Path $lang)) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Korean.isl" -OutFile $lang
+          }
+      - name: 설치 파일 만들기
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc).Source }
+          & $iscc "/DAppVersion=$version" installer\novel_reader.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "build\installer\NovelReader-Portable-$version.zip"
+          tar czf build\windows-symbols.tgz build/symbols
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: build/installer/*
+          retention-days: 3
+      - name: 심볼 암호화
+        shell: bash
+        env:
+          KEY: ${{ secrets.SOURCE_TOKEN }}
+        run: mkdir -p sym && openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KEY -in build/windows-symbols.tgz -out sym/windows-symbols.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-symbols
+          path: sym/*
+          retention-days: 1
+
+  release:
+    if: inputs.release
+    needs: [windows-text, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: src
+      - name: 버전 읽기
+        id: ver
+        run: |
+          echo "version=$(grep '^version:' src/pubspec.yaml | sed 's/version: //; s/+.*//')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-symbols'
+          path: sym
+          merge-multiple: true
+      - name: 배포 파일에 디버그용 파일이 없는지 확인
+        run: |
+          ls dist
+          if ls dist | grep -Ei '\.(symbols|map|txt|pdb|enc|tgz)$'; then exit 1; fi
+      - name: 심볼 파일 보관 (비공개 저장소 debug-symbols 브랜치)
+        env:
+          KEY: ${{ secrets.SOURCE_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p symbols-in/android symbols-in/windows
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KEY -in sym/android-symbols.enc | tar xz -C symbols-in/android
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KEY -in sym/windows-symbols.enc | tar xz -C symbols-in/windows
+          cd src
+          WORK=$(mktemp -d)
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin debug-symbols >/dev/null; then
+            git fetch -q --depth 1 origin debug-symbols
+            git worktree add "$WORK" FETCH_HEAD
+            git -C "$WORK" checkout -q -B debug-symbols
+          else
+            git worktree add --detach "$WORK"
+            git -C "$WORK" checkout -q --orphan debug-symbols
+            git -C "$WORK" rm -rfq .
+          fi
+          rm -rf "$WORK/v$VERSION"
+          mkdir -p "$WORK/v$VERSION"
+          cp -r ../symbols-in/android "$WORK/v$VERSION/android"
+          cp -r ../symbols-in/windows "$WORK/v$VERSION/windows"
+          git -C "$WORK" add -f "v$VERSION"
+          git -C "$WORK" commit -q -m "v$VERSION 심볼 파일 (공개 저장소 빌드)" || echo "바뀐 것 없음"
+          git -C "$WORK" push -q origin debug-symbols
+      - name: 릴리스 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          TAG="v$VERSION"
+          NOTES=$'- Windows: NovelReader-Setup-*.exe 를 받아 실행하세요. (설치 없이 쓰려면 Portable zip)\n- Android: NovelReader-Android.apk 를 휴대폰에서 받아 설치하세요.'
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target main --title "Lire $VERSION" --notes "$NOTES" dist/*
