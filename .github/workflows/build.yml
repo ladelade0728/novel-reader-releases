@@ -247,6 +247,17 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           TAG="v$VERSION"
-          NOTES=$'- Windows: NovelReader-Setup-*.exe 를 받아 실행하세요. (설치 없이 쓰려면 Portable zip)\n- Android: NovelReader-Android.apk 를 휴대폰에서 받아 설치하세요.'
+          INSTALL=$'- Windows: NovelReader-Setup-*.exe 를 받아 실행하세요. (설치 없이 쓰려면 Portable zip)\n- Android: NovelReader-Android.apk 를 휴대폰에서 받아 설치하세요.'
+          # 비공개 저장소 CHANGELOG.md 의 "## 버전" 칸을 앱 업데이트 창에 보일 바뀐 점으로 쓴다.
+          CHANGES=""
+          if [ -f src/CHANGELOG.md ]; then
+            CHANGES=$(awk -v v="$VERSION" '/^## /{f=($2==v); next} f' src/CHANGELOG.md | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
+          fi
+          if [ -n "$CHANGES" ]; then
+            NOTES="$CHANGES"$'\n\n---\n'"$INSTALL"
+          else
+            echo "::warning::CHANGELOG.md 에 $VERSION 바뀐 점이 없습니다"
+            NOTES="$INSTALL"
+          fi
           gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target main --title "Lire $VERSION" --notes "$NOTES" dist/*
