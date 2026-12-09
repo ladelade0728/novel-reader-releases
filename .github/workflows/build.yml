@@ -247,7 +247,7 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           TAG="v$VERSION"
-          INSTALL=$'- Windows: NovelReader-Setup-*.exe 를 받아 실행하세요. (설치 없이 쓰려면 Portable zip)\n- Android: NovelReader-Android.apk 를 휴대폰에서 받아 설치하세요.'
+          INSTALL=$'- Windows: NovelReader-Setup-*.exe 를 받아 실행하세요.\n- Android: NovelReader-Android.apk 를 휴대폰에서 받아 설치하세요.'
           # 비공개 저장소 CHANGELOG.md 의 "## 버전" 칸을 앱 업데이트 창에 보일 바뀐 점으로 쓴다.
           CHANGES=""
           if [ -f src/CHANGELOG.md ]; then
