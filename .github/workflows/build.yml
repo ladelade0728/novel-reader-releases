@@ -103,13 +103,6 @@ jobs:
           if unzip -l build/app/outputs/flutter-apk/app-release.apk | grep -E ' lib/(armeabi-v7a|x86|x86_64)/'; then
             echo "다른 종류 휴대폰용 부품이 들어 있습니다"; exit 1
           fi
-      - name: TEMP 결과물 비교 (최신 릴리스 APK와)
-        run: |
-          curl -sL -o /tmp/old.apk https://github.com/${{ github.repository }}/releases/latest/download/NovelReader-Android.apk
-          for f in /tmp/old.apk build/app/outputs/flutter-apk/app-release.apk; do unzip -lv "$f" | awk 'NR>3 && $8!="" {print $7, $4, $8}' | grep -v META-INF | sort -k3; echo ===; done > /tmp/both.txt
-          awk 'BEGIN{RS="===\n"} NR==1{print > "/tmp/a"} NR==2{print > "/tmp/b"}' /tmp/both.txt
-          wc -l /tmp/a /tmp/b
-          if diff /tmp/a /tmp/b; then echo "SAME: 서명 외 모든 파일 내용 동일"; else echo "DIFFERENT"; fi
       - name: 파일 정리
         run: |
           mkdir -p dist sym
